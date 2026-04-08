@@ -1,0 +1,21 @@
+# --- DOSSIERS SYSTÈME & EDITEURS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- BACKEND (Python / FastAPI) ---
+backend/__pycache__/
+backend/venv/
+backend/.env
+backend/*.pyc
+
+# --- FRONTEND (React / Vite) ---
+frontend-cv/node_modules/
+frontend-cv/dist/
+frontend-cv/.env
+frontend-cv/.env.local
+
+# --- DIVERS ---
+*.log
+.cache/

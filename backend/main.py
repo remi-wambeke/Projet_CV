@@ -1,73 +1,91 @@
-import os
-import json
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import google.generativeai as genai
+import os
+import json
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 
-# 1. Charger la clé API depuis le fichier .env
+# Charge la clé secrète depuis le fichier .env
 load_dotenv()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-if not GEMINI_API_KEY:
-    raise ValueError("La clé GEMINI_API_KEY est introuvable. Vérifie ton fichier .env")
+app = FastAPI()
 
-# 2. Configurer le nouveau client Gemini
-client = genai.Client(api_key=GEMINI_API_KEY)
-
-# 3. Initialiser le serveur FastAPI
-app = FastAPI(title="Générateur de CV API")
-
+# Autorise React à communiquer avec Python
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], # En développement, on autorise tout le monde. En production, on mettra l'URL de ton vrai site.
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"], # Autorise toutes les méthodes (GET, POST, etc.)
-    allow_headers=["*"], # Autorise tous les headers
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
-# 4. Définir le format de ce que le Frontend va nous envoyer
-class OffreEmploi(BaseModel):
+# Configuration de Gemini
+genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+
+# On crée un modèle configuré pour forcer une réponse en format JSON (très important pour React)
+model = genai.GenerativeModel(
+    'gemini-2.5-flash', 
+    generation_config={"response_mime_type": "application/json"}
+)
+
+# --- 1. ROUTE POUR L'ANALYSE DE L'OFFRE ---
+class Offre(BaseModel):
     texte_offre: str
 
-# 5. Créer la route principale de l'API
 @app.post("/api/extract-keywords")
-async def extraire_mots_cles(offre: OffreEmploi):
+async def extract_keywords(offre: Offre):
     prompt = f"""
-    Rôle : Tu es un expert en recrutement RH. Ton but est d'analyser des offres d'emploi pour aider un candidat à adapter son CV.
-    
-    Tâche : Lis l'offre d'emploi fournie ci-dessous et extrais les informations clés. 
-    
-    Contrainte stricte : Tu DOIS répondre UNIQUEMENT avec un objet JSON valide, sans aucun texte avant ou après. N'utilise pas de formatage Markdown (` ```json `). 
-    Le JSON doit contenir exactement ces 4 clés (et des listes vides si tu ne trouves rien) :
-    - "titre_poste" (chaîne de caractères, le titre principal du poste)
-    - "hard_skills" (liste de chaînes, les compétences techniques requises)
-    - "soft_skills" (liste de chaînes, les qualités humaines requises)
-    - "outils" (liste de chaînes, les logiciels, frameworks ou outils mentionnés)
-
-    Offre à analyser :
-    {offre.texte_offre}
+    Analyse cette offre d'emploi et extrais les compétences requises.
+    Renvoie UNIQUEMENT un objet JSON valide avec les clés "hard_skills" (liste de strings) et "soft_skills" (liste de strings).
+    Ne mets pas de texte avant ou après.
+    Offre : {offre.texte_offre}
     """
-
     try:
-        # Appel à la nouvelle API Gemini avec le format JSON forcé
-        response = client.models.generate_content(
-            model='gemini-2.5-flash',
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-            )
-        )
-        
-        # On transforme la réponse texte en dictionnaire Python
-        resultat_json = json.loads(response.text)
-        return resultat_json
-
+        response = model.generate_content(prompt)
+        return json.loads(response.text)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors de l'analyse : {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/")
-def read_root():
-    return {"message": "Le serveur du générateur de CV est en ligne !"}
+
+# --- 2. ROUTE POUR LA BIO DU CV ---
+class ProfilBio(BaseModel):
+    poste: str
+    experience: str
+    etudiant: str
+    hards: list[str]
+    softs: list[str]
+    langues: list[dict]
+    interets: list[str]
+    projets: list[dict] # NOUVEAU : On reçoit les projets
+
+@app.post("/api/generer-bio")
+async def generer_bio(profil: ProfilBio):
+    langues_formattees = ", ".join([f"{l['langue']} ({l['niveau']})" for l in profil.langues if l['langue'] and l['niveau']])
+    projets_formattes = ", ".join([f"{p['nom']} ({p['typeProj']})" for p in profil.projets if p['nom']])
+    
+    prompt = f"""
+    Rôle : Tu es un expert en recrutement.
+    Tâche : Rédige une phrase d'accroche (bio) professionnelle, percutante et humaine (2 phrases maximum) pour le haut du CV de ce candidat.
+    
+    Profil du candidat :
+    - Poste visé : {profil.poste}
+    - Niveau d'expérience : {profil.experience}
+    - Statut : {"Étudiant" if profil.etudiant == "Oui" else "Professionnel"}
+    - Hard Skills : {', '.join(profil.hards)}
+    - Soft Skills : {', '.join(profil.softs)}
+    - Langues maîtrisées : {langues_formattees if langues_formattees else "Non précisé"}
+    - Centres d'intérêt : {', '.join(profil.interets) if profil.interets else "Non précisé"}
+    - Projets réalisés : {projets_formattes if projets_formattes else "Non précisé"}
+    
+    Contrainte stricte : Tu DOIS répondre UNIQUEMENT avec un objet JSON valide. 
+    Le JSON doit contenir exactement 1 clé :
+    - "bio" (chaîne de caractères contenant le texte généré)
+    """
+    
+    try:
+        response = model.generate_content(prompt)
+        texte_propre = response.text.replace("```json", "").replace("```", "").strip()
+        return json.loads(texte_propre)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur IA : {str(e)}")
