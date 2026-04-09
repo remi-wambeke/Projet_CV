@@ -106,6 +106,20 @@ function App() {
     setDonneesCV({ ...donneesCV, [cle]: donneesCV[cle].filter(skill => skill !== valeurASupprimer) });
   }
 
+  const accepterMotCleIA = (type, mot) => {
+    const cle = type === 'hard' ? 'hardSkillsManuels' : 'softSkillsManuels';
+    if (!donneesCV[cle].includes(mot)) {
+      setDonneesCV(prev => ({
+        ...prev,
+        [cle]: [...prev[cle], mot], // Ajoute le mot au CV
+        motsClesIA: {
+          ...prev.motsClesIA,
+          [type === 'hard' ? 'hard_skills' : 'soft_skills']: prev.motsClesIA[type === 'hard' ? 'hard_skills' : 'soft_skills'].filter(m => m !== mot) // Le retire des suggestions
+        }
+      }));
+    }
+  }
+
   const ajouterInteret = () => {
     if (inputInteret.trim() !== '' && !donneesCV.interets.includes(inputInteret.trim()) && donneesCV.interets.length < 4) {
       setDonneesCV({ ...donneesCV, interets: [...donneesCV.interets, inputInteret.trim()] });
@@ -251,9 +265,22 @@ function App() {
     } catch (err) { bloquer("Erreur de connexion au backend.") }
   }
 
+  // ... tes autres fonctions (analyserOffre, genererBioIA, etc.)
+
+  const styleImpression = `
+    @media print {
+      body, html { background: white !important; margin: 0 !important; padding: 0 !important; }
+      .zone-formulaire { display: none !important; } /* On cache le formulaire */
+      .zone-cv { padding: 0 !important; background: white !important; display: block !important; }
+      .cv-papier { box-shadow: none !important; margin: 0 !important; } /* On enlève l'ombre */
+      @page { size: A4; margin: 0; } /* On force le format A4 sans marges blanches */
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } /* On force l'impression des couleurs de fond */
+    }
+  `;
+
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', minHeight: '100vh', width: '100%', fontFamily: 'sans-serif', backgroundColor: '#121212' }}>
-      
+      <style>{styleImpression}</style>
       {/* ---------------- PARTIE GAUCHE : LE FORMULAIRE ---------------- */}
       <div style={{ flex: '1 1 350px', maxWidth: '480px', padding: '40px', backgroundColor: '#121212', color: '#e0e0e0', boxSizing: 'border-box', overflowY: 'auto', maxHeight: '100vh' }}>
         
@@ -483,20 +510,61 @@ function App() {
           {etape === 12 && (
             <div>
               <h2 style={titreForm}>🎯 Analyse de l'offre par IA</h2>
-              <textarea name="offreTexte" rows="8" placeholder="Colle l'annonce ici..." value={donneesCV.offreTexte} onChange={handleChange} style={inputStyle} />
-              <button onClick={analyserOffre} disabled={chargement} style={{...btnAdd, background: '#28a745', borderColor: '#28a745', color: 'white', padding: '15px'}}>{chargement ? 'Calcul en cours...' : 'Générer les compétences'}</button>
+              <textarea name="offreTexte" rows="6" placeholder="Colle l'annonce ici..." value={donneesCV.offreTexte} onChange={handleChange} style={inputStyle} />
+              
+              <button onClick={analyserOffre} disabled={chargement} style={{...btnAdd, background: '#28a745', borderColor: '#28a745', color: 'white', padding: '15px', marginBottom: '20px'}}>
+                {chargement ? 'Calcul en cours...' : 'Générer les suggestions'}
+              </button>
+
+              {/* AFFICHAGE DES SUGGESTIONS CLICABLES */}
+              {donneesCV.motsClesIA && (
+                <div style={{ padding: '15px', background: '#1e1e1e', borderRadius: '8px', border: '1px solid #333' }}>
+                  <h3 style={{ color: '#18BC9C', fontSize: '16px', marginTop: 0 }}>Suggestions de l'IA (Clique pour ajouter au CV)</h3>
+                  
+                  <div style={{ marginBottom: '10px' }}>
+                    <strong style={{ color: '#ccc', fontSize: '13px' }}>Hard Skills suggérés :</strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '5px' }}>
+                      {donneesCV.motsClesIA.hard_skills.length === 0 && <span style={{ color: '#888', fontSize: '12px', fontStyle: 'italic' }}>Aucun/Tous ajoutés</span>}
+                      {donneesCV.motsClesIA.hard_skills.map((mot, i) => (
+                        <span key={i} onClick={() => accepterMotCleIA('hard', mot)} style={{...tagStyle, background: '#18BC9C', cursor: 'pointer'}} title="Ajouter">
+                          + {mot}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <strong style={{ color: '#ccc', fontSize: '13px' }}>Soft Skills suggérés :</strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '5px' }}>
+                      {donneesCV.motsClesIA.soft_skills.length === 0 && <span style={{ color: '#888', fontSize: '12px', fontStyle: 'italic' }}>Aucun/Tous ajoutés</span>}
+                      {donneesCV.motsClesIA.soft_skills.map((mot, i) => (
+                        <span key={i} onClick={() => accepterMotCleIA('soft', mot)} style={{...tagStyle, background: '#28a745', cursor: 'pointer'}} title="Ajouter">
+                          + {mot}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {etape === 13 && (
-            <div><h2 style={titreForm}>🚀 CV Terminé !</h2><p>Le design identique à ton PDF s'affiche à droite.</p></div>
+            <div>
+              <h2 style={titreForm}>🚀 CV Terminé !</h2>
+              <p>Le design identique à ton PDF s'affiche à droite. Tu peux cliquer directement sur le texte du CV pour corriger une faute avant l'export !</p>
+              
+              <button onClick={() => window.print()} style={{...btnAdd, background: '#e74c3c', borderColor: '#e74c3c', color: 'white', padding: '15px', marginTop: '20px'}}>
+                📥 Télécharger en PDF
+              </button>
+            </div>
           )}
 
           {erreur && <div style={errStyle}>⚠️ {erreur}</div>}
 
           <div style={{ marginTop: '30px', display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #333', paddingTop: '20px' }}>
             {etape > 1 && <button onClick={() => { setEtape(etape - 1); setErreur(''); }} style={btnNav}>← Précédent</button>}
-            {etape < 12 && (
+            {etape < 13 && (
               <button onClick={validerEtPasserSuivant} disabled={chargement} style={{...btnNav, marginLeft: 'auto', background: '#007bff', color: 'white', borderRadius: '8px'}}>{chargement ? 'Calcul...' : 'Suivant →'}</button>
             )}
           </div>
@@ -531,7 +599,7 @@ function CVPreview({ donnees }) {
   const blueText = '#2980B9'; 
 
   return (
-    <div style={{ width: '210mm', minHeight: '297mm', backgroundColor: 'white', padding: '40px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif", color: textColor, boxShadow: '0 10px 30px rgba(0,0,0,0.8)' }}>
+    <div className="cv-papier" contentEditable suppressContentEditableWarning style={{ width: '210mm', height: '297mm', overflow: 'hidden', backgroundColor: 'white', padding: '40px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif", color: textColor, boxShadow: '0 10px 30px rgba(0,0,0,0.8)' }}>
       
       {/* 1. EN-TÊTE */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '30px', marginBottom: '15px' }}>
